@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Quick Draw: PWA</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#fff4dc" />
+<style>
+  :root { --bg:#fff4dc; --ink:#2b1b10; --rail:#7a532e; --accent:#b07a3b; }
+  html,body{margin:0;height:100%;}
+  body{
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    display:flex; align-items:center; justify-content:center; padding:16px;
+  }
+  .card{
+    width:min(680px,96vw);
+    border:4px solid var(--rail);
+    border-radius:14px;
+    background:#fff;
+    box-shadow: 0 8px 20px rgba(0,0,0,.12);
+    overflow:hidden;
+  }
+  header{
+    padding:16px 18px;
+    background:linear-gradient(#fff,#f8e9cf);
+    border-bottom:3px solid var(--rail);
+  }
+  h1{margin:0; font-size:1.4rem}
+  .sub{margin-top:4px; color:#61442b; font-size:0.95rem}
+  main{padding:18px}
+  .arena{
+    height:min(42vh,260px);
+    display:flex; align-items:center; justify-content:center;
+    border:3px dashed var(--accent); border-radius:12px; 
+    user-select:none; -webkit-user-select:none;
+    transition: background .2s ease;
+    text-align:center; padding:10px;
+  }
+  .state{font-size:clamp(1.4rem, 3.5vw, 1.8rem); font-weight:800}
+  .waiting{background:#fff}
+  .ready{background:#d1ffd6}
+  .too-soon{background:#ffe1e1}
+  .hint{font-size:.95rem; color:#7a5a3d; margin-top:10px}
+  .controls{display:flex; gap:10px; margin-top:16px; flex-wrap:wrap}
+  button{
+    -webkit-tap-highlight-color: transparent;
+    cursor:pointer; border:3px solid var(--rail); background:#ffe9c7; color:#2b1b10;
+    padding:12px 16px; border-radius:12px; font-weight:800; font-size:1rem;
+    flex:1; min-width:140px;
+  }
+  .stats{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:14px}
+  .stat{
+    border:2px solid var(--rail); border-radius:10px; padding:10px; text-align:center;
+    background:#fff8ee
+  }
+  .stat .label{font-size:.8rem; color:#705238}
+  .stat .val{font-size:1.1rem; font-weight:800}
+  footer{padding:12px 18px; border-top:3px solid var(--rail); background:#fffbeF; font-size:.9rem; color:#6a4b30}
+  @media (max-width:420px){
+    .stats{grid-template-columns:repeat(2,1fr)}
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <header>
+      <h1>🤠 Quick Draw (PWA)</h1>
+      <div class="sub">Wait for <strong>DRAW!</strong> — then tap anywhere in the box. Jump early and you bust.</div>
+    </header>
+    <main>
+      <div id="arena" class="arena waiting" tabindex="0" aria-live="polite">
+        <div>
+          <div id="state" class="state">Tap “Start Round” to begin</div>
+          <div class="hint">Random pause (0.8–3.5s). Try with one-finger tap.</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="startBtn">Start Round</button>
+        <button id="resetBtn">Reset Stats</button>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><div class="label">Last</div><div id="last" class="val">—</div></div>
+        <div class="stat"><div class="label">Best</div><div id="best" class="val">—</div></div>
+        <div class="stat"><div class="label">Average</div><div id="avg" class="val">—</div></div>
+        <div class="stat"><div class="label">Rounds</div><div id="rounds" class="val">0</div></div>
+      </div>
+    </main>
+    <footer>Tip: keep the hand loose. Tension adds ~20–40 ms. 🤏</footer>
+  </div>
+
+<script>
+(function(){
+  const arena = document.getElementById('arena');
+  const stateEl = document.getElementById('state');
+  const startBtn = document.getElementById('startBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const lastEl = document.getElementById('last');
+  const bestEl = document.getElementById('best');
+  const avgEl = document.getElementById('avg');
+  const roundsEl = document.getElementById('rounds');
+
+  const States = { IDLE:'IDLE', ARMED:'ARMED', DRAW:'DRAW' };
+  let gameState = States.IDLE;
+  let timerId = null;
+  let startTime = 0;
+  let times = []; // ms
+
+  const fmt = ms => (ms ? ms.toFixed(0)+' ms' : '—');
+  const updateStats = () => {
+    const last = times.at(-1);
+    const best = times.length ? Math.min(...times) : null;
+    const avg = times.length ? times.reduce((a,b)=>a+b,0) / times.length : null;
+    lastEl.textContent = last ? fmt(last) : '—';
+    bestEl.textContent = best ? fmt(best) : '—';
+    avgEl.textContent = avg ? fmt(avg) : '—';
+    roundsEl.textContent = String(times.length);
+  };
+
+  function armRound(){
+    clearTimeout(timerId);
+    gameState = States.ARMED;
+    arena.classList.remove('ready','too-soon');
+    arena.classList.add('waiting');
+    stateEl.textContent = '…wait…';
+    // random delay 0.8–3.5s
+    const delay = 800 + Math.random()*2700;
+    timerId = setTimeout(()=>{
+      gameState = States.DRAW;
+      arena.classList.remove('waiting','too-soon');
+      arena.classList.add('ready');
+      stateEl.textContent = 'DRAW!';
+      startTime = performance.now();
+      // optional haptic tick on iOS
+      if (window.navigator && 'vibrate' in navigator){
+        navigator.vibrate(10);
+      }
+    }, delay);
+  }
+
+  function tooSoon(){
+    clearTimeout(timerId);
+    gameState = States.IDLE;
+    arena.classList.remove('waiting','ready');
+    arena.classList.add('too-soon');
+    stateEl.textContent = 'Too soon. ⛔';
+  }
+
+  function recordShot(){
+    const t = performance.now() - startTime;
+    times.push(t);
+    updateStats();
+    gameState = States.IDLE;
+    arena.classList.remove('waiting','too-soon','ready');
+    arena.classList.add('waiting');
+    stateEl.textContent = `You fired in ${t.toFixed(0)} ms. Tap “Start Round” to duel again.`;
+  }
+
+  function handleFire(){
+    if (gameState === States.ARMED) return tooSoon();
+    if (gameState === States.DRAW) return recordShot();
+  }
+
+  // Controls
+  startBtn.addEventListener('click', ()=>{
+    if (gameState !== States.IDLE) return;
+    armRound();
+    arena.focus();
+  });
+
+  resetBtn.addEventListener('click', ()=>{
+    times = [];
+    updateStats();
+    gameState = States.IDLE;
+    clearTimeout(timerId);
+    arena.classList.remove('waiting','too-soon','ready');
+    arena.classList.add('waiting');
+    stateEl.textContent = 'Stats cleared. Tap “Start Round” to begin.';
+  });
+
+  // Touch + click
+  const touchHandler = (e)=>{ e.preventDefault(); handleFire(); };
+  arena.addEventListener('click', handleFire, {passive:true});
+  arena.addEventListener('touchstart', touchHandler, {passive:false});
+
+  // Keyboard (if using hardware keyboard)
+  window.addEventListener('keydown', (e)=>{
+    if (e.code === 'Space' || e.key === ' ' || e.key === 'Enter'){
+      e.preventDefault();
+      handleFire();
+    }
+  });
+
+  // Register service worker
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('service-worker.js');
+    });
+  }
+
+  updateStats();
+})();
+</script>
+</body>
+</html>
